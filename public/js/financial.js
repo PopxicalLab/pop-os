@@ -93,10 +93,11 @@ function renderFinanceDashboard(d) {
               ? `${Math.round(ar.totalPaid / ar.totalInvoiced * 100)}% of invoiced`
               : 'No invoices yet');
 
-  // Overdue invoices panel
-  $('fin-overdue').innerHTML = overdueInvoices.length
-    ? overdueInvoices.map(doc => renderDocRow(doc, true)).join('')
-    : '<p class="text-sm text-emerald-400 py-4 text-center">Nothing overdue — all clear.</p>';
+  // Overdue invoices panel — worst first, top 5 + "Show all" (see renderOverdueList).
+  // Oldest due date = most days overdue, so it sorts to the top.
+  _overdueDocs = [...overdueInvoices].sort((a, b) => new Date(a.dueDate) - new Date(b.dueDate));
+  _overdueShowAll = false;
+  renderOverdueList();
 
   // Due-soon panel
   $('fin-due-soon').innerHTML = dueSoonInvoices.length
@@ -243,6 +244,52 @@ function svgDonut(segments, size = 110) {
     <text x="${cx}" y="${cy + size * 0.14}" text-anchor="middle" fill="#857f73"
       font-size="${size * 0.11}" font-family="system-ui,sans-serif">projects</text>
   </svg>`;
+}
+
+// ── Overdue list: top N + "Show all" ─────────────────────────
+// The full list can run to dozens of invoices, so the panel shows only the
+// OVERDUE_PREVIEW worst ones (one compact line each) and a button to expand
+// the rest in place. Nothing is hidden for good — "Show all" lists every one.
+const OVERDUE_PREVIEW = 5;
+let _overdueDocs    = [];     // sorted most-overdue first, set by renderFinanceDashboard
+let _overdueShowAll = false;  // false = top 5 only
+
+function renderOverdueList() {
+  const el = $('fin-overdue');
+  if (!_overdueDocs.length) {
+    el.innerHTML = '<p class="text-sm text-emerald-400 py-4 text-center">Nothing overdue — all clear.</p>';
+    return;
+  }
+  const shown = _overdueShowAll ? _overdueDocs : _overdueDocs.slice(0, OVERDUE_PREVIEW);
+  const extra = _overdueDocs.length - OVERDUE_PREVIEW;
+  const toggle = extra > 0
+    ? `<button onclick="toggleOverdueAll()" class="w-full mt-2 pt-2 border-t border-line text-xs font-semibold text-accent hover:underline">
+         ${_overdueShowAll ? 'Show top ' + OVERDUE_PREVIEW + ' only' : `+ Show all ${_overdueDocs.length} overdue`}
+       </button>`
+    : '';
+  el.innerHTML = shown.map(renderOverdueRow).join('') + toggle;
+}
+
+function toggleOverdueAll() {
+  _overdueShowAll = !_overdueShowAll;
+  renderOverdueList();
+}
+
+// One line per invoice: client/project · doc no ........ amount  Nd
+// Producer moves into the hover tooltip to keep the row to a single line.
+function renderOverdueRow(doc) {
+  const days     = Math.abs(Math.ceil((new Date(doc.dueDate) - new Date()) / 86400000));
+  const projName = doc.project?.name || doc.lead?.name || '—';
+  const producer = doc.project?.producer?.name;
+  const tip      = `${projName} · ${doc.docNo}${producer ? ' · Producer: ' + producer : ''}`;
+  return `<div class="flex items-center gap-3 py-2 border-b border-line/60 last:border-0 text-sm" title="${esc(tip)}">
+    <div class="flex-1 min-w-0 truncate">
+      <span class="text-ink font-medium">${esc(projName)}</span>
+      <span class="text-xs font-mono text-muted"> · ${esc(doc.docNo)}</span>
+    </div>
+    <span class="text-xs text-ink shrink-0">${doc.amount != null ? fmtMYRPlain(doc.amount) : '—'}</span>
+    <span class="text-xs text-warm font-bold shrink-0 w-12 text-right">${days}d</span>
+  </div>`;
 }
 
 function renderDocRow(doc, isOverdue) {
