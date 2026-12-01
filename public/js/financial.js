@@ -199,7 +199,7 @@ function renderFinanceDashboard(d) {
           </tr></thead>
           <tbody>
             ${recentDocs.map(doc => {
-              const name = doc.project?.name || doc.lead?.name || '—';
+              const name = docName(doc);
               const date = new Date(doc.docDate).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});
               return `<tr class="border-b border-line/40 last:border-0 hover:bg-panel2/40">
                 <td class="py-2 pr-2"><span class="badge border ${DOC_CLS[doc.docType] || ''} text-[10px]">${DOC_LABEL[doc.docType] || doc.docType}</span></td>
@@ -275,13 +275,21 @@ function toggleOverdueAll() {
   renderOverdueList();
 }
 
+// What to call a document: its project / job if linked, else the client's
+// name from Autocount (invoices typed straight into Autocount arrive with no
+// job until someone links them on the Job page).
+function docName(doc) {
+  return doc.project?.name || doc.lead?.name || doc.debtorName || '—';
+}
+
 // One line per invoice: client/project · doc no ........ amount  Nd
 // Producer moves into the hover tooltip to keep the row to a single line.
 function renderOverdueRow(doc) {
   const days     = Math.abs(Math.ceil((new Date(doc.dueDate) - new Date()) / 86400000));
-  const projName = doc.project?.name || doc.lead?.name || '—';
+  const projName = docName(doc);
   const producer = doc.project?.producer?.name;
-  const tip      = `${projName} · ${doc.docNo}${producer ? ' · Producer: ' + producer : ''}`;
+  const linked   = doc.project || doc.lead;
+  const tip      = `${projName} · ${doc.docNo}${producer ? ' · Producer: ' + producer : ''}${linked ? '' : ' · not linked to a job yet'}`;
   return `<div class="flex items-center gap-3 py-2 border-b border-line/60 last:border-0 text-sm" title="${esc(tip)}">
     <div class="flex-1 min-w-0 truncate">
       <span class="text-ink font-medium">${esc(projName)}</span>
@@ -298,7 +306,7 @@ function renderDocRow(doc, isOverdue) {
   const daysLeft = due ? Math.ceil((due - now) / 86400000) : null;
   const label    = daysLeft === null ? '' : daysLeft < 0 ? `${Math.abs(daysLeft)}d overdue` : `due in ${daysLeft}d`;
   const urgCls   = isOverdue ? 'text-warm font-bold' : daysLeft <= 3 ? 'text-warm font-semibold' : 'text-yellow-400 font-semibold';
-  const projName = doc.project?.name || doc.lead?.name || '—';
+  const projName = docName(doc);
   const producer = doc.project?.producer?.name;
 
   return `<div class="py-3 border-b border-line/60 last:border-0">
