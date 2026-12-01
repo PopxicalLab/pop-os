@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pop OS — Org Chart</title>
+  <link rel="icon" type="image/png" href="/lps-logo.png" />
+
+  <!-- Tailwind (CDN), then the shared theme: colours, font, shadows and the
+       component classes (.form-input, .badge …). One file for every page —
+       see public/js/theme.js. -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="/js/theme.js"></script>
+
+  <!-- Shared shell: utilities, theme, auth (incl. the not-logged-in redirect),
+       nav, user menu. See shared.js's file header for the full contract. -->
+  <script src="/js/shared.js"></script>
+</head>
+<body class="bg-bg min-h-screen text-ink antialiased">
+
+  <!-- Header — same nav on every page, built by shared.js's renderHeader(). -->
+  <script>document.write(renderHeader('orgchart'));</script>
+
+  <!-- ── SETTINGS OVERLAY ────────────────────────────────────── -->
+  <div id="settings-overlay"
+    class="hidden fixed inset-0 bg-bg/60 backdrop-blur-sm z-[100]"
+    onclick="closeSettings()"></div>
+
+  <!-- ── SETTINGS DRAWER ────────────────────────────────────── -->
+  <div id="settings-panel"
+    class="hidden fixed right-0 top-0 h-full w-80 bg-panel border-l border-line z-[101] overflow-y-auto flex flex-col">
+
+    <div class="flex items-center justify-between px-5 py-4 border-b border-line shrink-0">
+      <h2 class="text-sm font-semibold text-ink">Theme</h2>
+      <button onclick="closeSettings()"
+        class="w-7 h-7 flex items-center justify-center rounded-lg text-muted hover:text-ink hover:bg-panel2 transition-colors cursor-pointer text-lg leading-none">
+        ×
+      </button>
+    </div>
+
+    <div class="p-5 space-y-6 flex-1">
+
+      <!-- Day / Night mode -->
+      <div>
+        <p class="text-[11px] font-semibold uppercase tracking-widest text-muted mb-3">Mode</p>
+        <div class="grid grid-cols-2 gap-2">
+          <button onclick="switchMode('light')" id="mode-day-btn"
+            class="flex items-center justify-center gap-2 border rounded-lg px-3 py-2.5
+                   hover:border-accent/50 transition-colors cursor-pointer text-xs font-semibold">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/>
+            </svg>
+            Day
+          </button>
+          <button onclick="switchMode('dark')" id="mode-night-btn"
+            class="flex items-center justify-center gap-2 border rounded-lg px-3 py-2.5
+                   hover:border-accent/50 transition-colors cursor-pointer text-xs font-semibold">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/>
+            </svg>
+            Night
+          </button>
+        </div>
+      </div>
+
+      <!-- Presets -->
+      <div>
+        <p class="text-[11px] font-semibold uppercase tracking-widest text-muted mb-3">Presets</p>
+        <div class="grid grid-cols-2 gap-2">
+          <button onclick="applyPreset('Warm Dark')" data-preset="Warm Dark"
+            class="preset-btn flex items-center gap-2 bg-panel2 border border-line rounded-lg px-3 py-2.5
+                   hover:border-accent/50 transition-colors cursor-pointer text-left">
+            <span class="w-4 h-4 rounded-full bg-[#d4a23a] shrink-0"></span>
+            <span class="text-xs font-medium text-ink">Warm Dark</span>
+          </button>
+          <button onclick="applyPreset('Cool Dark')" data-preset="Cool Dark"
+            class="preset-btn flex items-center gap-2 bg-panel2 border border-line rounded-lg px-3 py-2.5
+                   hover:border-accent/50 transition-colors cursor-pointer text-left">
+            <span class="w-4 h-4 rounded-full bg-[#5b9cf6] shrink-0"></span>
+            <span class="text-xs font-medium text-ink">Cool Dark</span>
+          </button>
+          <button onclick="applyPreset('Midnight')" data-preset="Midnight"
+            class="preset-btn flex items-center gap-2 bg-panel2 border border-line rounded-lg px-3 py-2.5
+                   hover:border-accent/50 transition-colors cursor-pointer text-left">
+            <span class="w-4 h-4 rounded-full bg-[#7c6fcd] shrink-0"></span>
+            <span class="text-xs font-medium text-ink">Midnight</span>
+          </button>
+          <button onclick="applyPreset('Forest')" data-preset="Forest"
+            class="preset-btn flex items-center gap-2 bg-panel2 border border-line rounded-lg px-3 py-2.5
+                   hover:border-accent/50 transition-colors cursor-pointer text-left">
+            <span class="w-4 h-4 rounded-full bg-[#5aab66] shrink-0"></span>
+            <span class="text-xs font-medium text-ink">Forest</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Color pickers -->
+      <div>
+        <p class="text-[11px] font-semibold uppercase tracking-widest text-muted mb-3">Custom colors</p>
+        <div class="space-y-1">
+          <!-- Each row: label + hex text + color swatch -->
+          <div id="rows-colors"></div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Footer actions -->
+    <div class="px-5 py-4 border-t border-line shrink-0 space-y-2">
+      <button onclick="saveAndApply()"
+        class="w-full bg-accent text-bg font-semibold py-2.5 rounded-lg text-sm
+               hover:brightness-110 transition-all duration-150 cursor-pointer">
+        Save &amp; apply
+      </button>
+      <button onclick="resetTheme()"
+        class="w-full bg-transparent border border-line text-muted font-medium py-2 rounded-lg text-sm
+               hover:border-warm/60 hover:text-warm transition-colors duration-150 cursor-pointer">
+        Reset to defaults
+      </button>
+    </div>
+  </div>
+
+  <!-- ════════════════════════════════════════════════════
+       ORG CHART — HR module
+       Everyone sees the chart; ADMIN also gets the edit controls
+       (orgchart.js decides, the API enforces).
+  ════════════════════════════════════════════════════ -->
+  <div class="max-w-7xl mx-auto px-5 py-6">
+
+    <!-- Stats strip + view switch + admin "Add box" -->
+    <div class="flex flex-wrap items-center gap-3 px-5 py-3 mb-5 bg-panel border border-line rounded-xl">
+      <div id="oc-stats" class="text-sm text-muted flex-1 min-w-[200px]">Loading…</div>
+      <div class="flex rounded-lg border border-line overflow-hidden text-xs font-semibold">
+        <button id="oc-view-chart" onclick="setOcView('chart')" class="px-3 py-1.5 cursor-pointer">Chart</button>
+        <button id="oc-view-list"  onclick="setOcView('list')"  class="px-3 py-1.5 cursor-pointer border-l border-line">List</button>
+      </div>
+      <button id="oc-add-btn" onclick="openBoxModal(null)"
+        class="hidden bg-accent text-bg text-xs font-semibold px-3 py-1.5 rounded-lg hover:brightness-110 transition-all cursor-pointer">
+        + Add box
+      </button>
+    </div>
+
+    <!-- Admin only: active staff who aren't on the chart yet -->
+    <div id="oc-unplaced" class="hidden mb-5"></div>
+
+    <!-- The chart / list itself (rendered by orgchart.js) -->
+    <div id="oc-body" class="bg-panel border border-line rounded-xl p-5">
+      <div class="text-muted text-sm text-center py-10">Loading…</div>
+    </div>
+  </div>
+
+  <!-- ── Box editor modal (admin only) ─────────────────────────── -->
+  <div id="oc-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center">
+    <div class="absolute inset-0 bg-bg/80 backdrop-blur-sm" onclick="closeBoxModal()"></div>
+    <div class="relative bg-panel border border-line rounded-2xl p-6 w-full max-w-md mx-4 z-10 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between mb-4">
+        <h2 id="oc-modal-title" class="text-sm font-semibold text-ink">Box</h2>
+        <button onclick="closeBoxModal()" class="text-muted hover:text-ink transition-colors cursor-pointer text-lg leading-none">×</button>
+      </div>
+
+      <label class="form-label">Job title</label>
+      <input id="oc-f-title" class="form-input text-xs" placeholder="e.g. 3D Artist" />
+
+      <label class="form-label">Who sits here</label>
+      <select id="oc-f-person" class="form-input text-xs cursor-pointer"></select>
+
+      <label class="form-label">Reports to</label>
+      <select id="oc-f-parent" class="form-input text-xs cursor-pointer"></select>
+
+      <div class="grid grid-cols-2 gap-2">
+        <div>
+          <label class="form-label">Department</label>
+          <select id="oc-f-dept" class="form-input text-xs cursor-pointer"></select>
+        </div>
+        <div>
+          <label class="form-label">Company</label>
+          <select id="oc-f-company" class="form-input text-xs cursor-pointer">
+            <option value="">—</option>
+            <option value="LPS">LPS</option>
+            <option value="PXL">PXL</option>
+            <option value="GROUP">GROUP</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Reorder among siblings — only for an existing box -->
+      <div id="oc-f-order" class="hidden items-center gap-2 mt-3 text-xs text-muted">
+        <span>Position in its row:</span>
+        <button onclick="moveBox('left')"  class="px-2 py-1 rounded border border-line hover:text-ink cursor-pointer">‹ Left</button>
+        <button onclick="moveBox('right')" class="px-2 py-1 rounded border border-line hover:text-ink cursor-pointer">Right ›</button>
+      </div>
+
+      <div class="flex items-center gap-2 mt-5">
+        <button onclick="saveBox()"
+          class="flex-1 bg-accent text-bg text-xs font-semibold py-2 rounded-lg hover:brightness-110 transition-all cursor-pointer">
+          Save
+        </button>
+        <button id="oc-f-delete" onclick="deleteBox()" class="btn-del hidden">Delete box</button>
+      </div>
+      <div id="oc-modal-msg" class="text-xs mt-2 min-h-[16px]"></div>
+    </div>
+  </div>
+
+  <!-- ── User Manager modal (admin only) ──────────────────────── -->
+  <div id="user-mgr-overlay" class="hidden fixed inset-0 z-50 flex items-center justify-center">
+    <div class="absolute inset-0 bg-bg/80 backdrop-blur-sm" onclick="closeUserManager()"></div>
+    <div class="relative bg-panel border border-line rounded-2xl p-6 w-full max-w-lg mx-4 z-10">
+      <div class="flex items-center justify-between mb-5">
+        <h2 class="text-sm font-semibold text-ink">Manage Users</h2>
+        <button onclick="closeUserManager()" class="text-muted hover:text-ink transition-colors cursor-pointer text-lg leading-none">×</button>
+      </div>
+
+      <div class="overflow-x-auto mb-5">
+        <table class="w-full text-sm">
+          <thead>
+            <tr class="border-b border-line">
+              <th class="text-left pb-2 px-3 text-[11px] font-semibold uppercase tracking-wider text-muted">Name</th>
+              <th class="text-left pb-2 px-3 text-[11px] font-semibold uppercase tracking-wider text-muted">Email</th>
+              <th class="text-left pb-2 px-3 text-[11px] font-semibold uppercase tracking-wider text-muted">Role</th>
+              <th class="pb-2 px-3 text-[11px] font-semibold uppercase tracking-wider text-muted text-center">Active</th>
+              <th class="pb-2 px-3"></th>
+            </tr>
+          </thead>
+          <tbody id="user-list"></tbody>
+        </table>
+      </div>
+
+      <div class="border-t border-line pt-4">
+        <p class="text-[11px] font-semibold uppercase tracking-widest text-muted mb-3">Add user</p>
+        <!-- Real <form> + autocomplete="new-password" scope this email+password
+             pair away from the rest of the page — without it, browsers detect
+             a login-shaped field pair here and offer to autofill unrelated
+             text inputs elsewhere on the page (e.g. a search box) with a
+             saved email. -->
+        <form autocomplete="off" onsubmit="return false">
+        <div class="grid grid-cols-2 gap-2 mb-2">
+          <input id="new-user-name"  class="form-input text-xs" placeholder="Full name" autocomplete="off" style="margin-top:0" />
+          <input id="new-user-email" class="form-input text-xs" placeholder="Email" autocomplete="off" style="margin-top:0" />
+          <input id="new-user-pw"    class="form-input text-xs" type="password" placeholder="Password (min 6)" autocomplete="new-password" style="margin-top:0" />
+          <select id="new-user-role" class="form-input text-xs cursor-pointer" style="margin-top:0">
+            <option value="STAFF">Staff</option>
+            <option value="PRODUCER">Producer</option>
+            <option value="PM">Project Manager</option>
+            <option value="TEAM_LEAD">Team Lead</option>
+            <option value="SALES">Sales</option>
+            <option value="FINANCE">Finance</option>
+            <option value="ADMIN">Admin</option>
+          </select>
+        </div>
+        <button type="button" onclick="addUser()"
+          class="w-full bg-accent text-bg text-xs font-semibold py-2 rounded-lg
+                 hover:brightness-110 transition-all cursor-pointer mt-1">
+          Add user
+        </button>
+        </form>
+        <div id="user-mgr-msg" class="text-xs mt-2 min-h-[16px]"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/js/orgchart.js"></script>
+  <script>
+    initUserUI();
+    window._reloadCurrentTab = renderOrgChart; // company filter: re-draw (dims boxes from the other company)
+    loadOrgChart();
+  </script>
+</body>
+</html>

@@ -23,6 +23,7 @@ The operating system for Pop Group (Lorrypop Studio + Popxical Lab). Replaces ad
 | Financial | Man-day costing, AR position, overdue invoices, pipeline by stage, project health |
 | People / ELC | Staff records — role, skills (rated 1–5 with full history) |
 | Staffing | Staffing recommendation engine — matches skill requirements to available people |
+| Org Chart | Who reports to whom — boxes can be filled or vacant; everyone views, admin edits (incl. drag-and-drop) |
 | Users | Login accounts — email, role, optional link to a Person record (admin only) |
 | Notifications | Admin-configured Mattermost messages — pick the message, recipients (channels / DMs) and a GMT+8 schedule |
 

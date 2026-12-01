@@ -33,6 +33,7 @@ import { CommitteesModule } from './committees/committees.module';
 import { SoftwareModule } from './software/software.module';
 import { AuditModule } from './audit/audit.module';
 import { SelfAssessModule } from './self-assess/self-assess.module';
+import { OrgChartModule } from './org-chart/org-chart.module';
 import { JwtAuthGuard } from './auth/jwt.guard';
 
 @Module({
@@ -83,6 +84,7 @@ import { JwtAuthGuard } from './auth/jwt.guard';
     SoftwareModule,
     AuditModule,
     SelfAssessModule,
+    OrgChartModule,
   ],
   providers: [
     // Register JwtAuthGuard globally — every API route requires a valid JWT

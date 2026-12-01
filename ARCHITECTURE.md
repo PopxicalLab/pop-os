@@ -65,7 +65,7 @@ pop-os/
 │   ├── guide.html             # Director's guide — roles, access, how-tos
 │   ├── jobs.html / job.html / sales.html / clients.html / sp.html /
 │   │   projects.html / production.html / capacity.html / financial.html /
-│   │   people.html / committees.html / staffing.html / notifications.html / audit.html /
+│   │   people.html / committees.html / orgchart.html / staffing.html / notifications.html / audit.html /
 │   │   mywork.html / journey.html / self-assess.html / skills-guide.html /
 │   │   changelog.html / reset-password.html   # One standalone page per tab, sharing shared.js
 │   │   (admin.html only redirects to notifications.html)
@@ -87,6 +87,7 @@ pop-os/
 │       ├── financial.js            # Financial engine + AR dashboard
 │       ├── people.js / person-profile.js   # People / ELC tab / one person's profile
 │       ├── committees.js           # Committees — members, activities, attendees
+│       ├── orgchart.js             # Org Chart — tree / list views; admin editor + drag-and-drop
 │       ├── staffing.js             # Staffing recommender
 │       ├── audit.js / admin-notifications.js   # Admin ▾ Audit Log / Mattermost notification rules
 │       └── shared.js               # $, esc, fmtMoney, matchesFilter, TAB_ACCESS, renderHeader, …
@@ -110,6 +111,7 @@ pop-os/
 │   ├── software/              # Software-skill master list + per-person proficiency
 │   ├── self-assess/           # Self-assessment skill submissions (admin approve/reject)
 │   ├── committees/            # Committees — members, activities, attendee tracking
+│   ├── org-chart/             # Org Chart — boxes (job slots, may be vacant) + reporting lines
 │   │
 │   ├── projects/              # Projects — production only: dates, team, priority, skills, capacity
 │   ├── capacity/              # Weekly allocation board (person × project × week)
@@ -236,6 +238,11 @@ All routes are prefixed `/api` and JWT-guarded unless marked public.
 | People | GET | `/api/people/:id/profile` | Full profile — skills, history, events, committees |
 | People | POST | `/api/people/:id/events` | Add a timeline event (promotion, role change, achievement + optional reward RM, note) |
 | People | DELETE | `/api/people/events/:eventId` | Remove a timeline event |
+| Org Chart | GET | `/api/org-chart` | Every role. `{ positions, unplaced }` — flat list of boxes (each with `parentId` + safe person fields, never salary) and active staff not on the chart |
+| Org Chart | POST | `/api/org-chart` | ADMIN. Add a box (`title`, optional `department`, `company`, `parentId`, `personId`) |
+| Org Chart | PATCH | `/api/org-chart/:id` | ADMIN. Edit a box — `parentId` / `personId` `null` = top of chart / vacate. Refuses loops and a person in two boxes |
+| Org Chart | POST | `/api/org-chart/:id/move` | ADMIN. `{direction: 'left'|'right'}` — reorder among siblings |
+| Org Chart | DELETE | `/api/org-chart/:id` | ADMIN. Delete a box; its reports move up a level |
 | Skills | GET | `/api/skills` | List all skills |
 | Skills | POST | `/api/skills` | Create a skill |
 | Skills | DELETE | `/api/skills/:id` | Remove a skill |
@@ -285,7 +292,7 @@ All routes are prefixed `/api` and JWT-guarded unless marked public.
 | Autocount | GET | `/api/autocount/due-soon` | Docs due within N days |
 | Autocount | GET | `/api/autocount/projects/:id/documents` | Documents for one project |
 | Autocount | POST | `/api/autocount/sync-debtors` | Pull debtor codes from Autocount onto Accounts |
-| Autocount | POST | `/api/autocount/sync-documents` | Pull current-calendar-year quotations + invoices (new rows unlinked; existing links kept) |
+| Autocount | POST | `/api/autocount/sync-documents` | Pull current-calendar-year quotations + invoices + supplier invoices (new rows unlinked; existing links kept). Matches by Autocount's fixed `docKey` first, so a renumbered document updates in place. After a complete pull, this-year documents gone from Autocount are deleted if loose, or marked VOID if linked to a job |
 | Autocount | GET | `/api/autocount/reconcile` | Compare Pop OS records vs live Autocount |
 | Autocount | GET | `/api/autocount/documents/unlinked?search=` | Loose documents (no lead, no project) for the Link-existing picker |
 | Autocount | POST | `/api/autocount/documents/fetch` | `{docNo}` — Pop OS row, else single-doc GET from Autocount (any year; quotation then invoice) |
@@ -324,9 +331,10 @@ Company (enum: LPS / PXL / GROUP)
      │     │         SkillRatingChange (audit trail)
      │     │
      │     ├──< Capacity >── Project
-     │     ├──< PersonEvent (timeline: promotion / role / achievement + reward RM / note)
+     │     ├──< PersonEvent (timeline: promotion / role / achievement + reward RM / note / reporting change)
      │     ├──< SalaryHistory
      │     ├──< CommitteeMember >── Committee ──< CommitteeActivity ──< CommitteeActivityAttendee
+     │     ├── OrgPosition? (their box on the Org Chart; box ──> parent box = reports to)
      │     └── User? (login account)
      │
      ├── Project  (production only — no money, no PPM)
@@ -351,7 +359,7 @@ Company (enum: LPS / PXL / GROUP)
 
 - **Company** — enum `LPS` / `PXL` / `GROUP`. Required on Project; optional on Person, Account, Lead. Drives the global header filter; untagged and `GROUP` records always appear regardless of which company the filter is set to.
 - **Person** — one record per staff member. Fields: name, role (from the JobTitle list), department (from the Department list), startDate, employmentType, warmPool, `commissionRateOverride` (optional flat rate that bypasses the global tier table), company, salary (monthly RM — ADMIN + FINANCE only), `showInCapacityReports` (false = left out of person-level capacity summaries — Mattermost weekly post, Dashboard, Capacity "unallocated" strip, staffing suggestions — but still bookable and still shown under a project).
-- **PersonEvent** — manual timeline entry on a person (ROLE_CHANGE / DEPARTMENT_CHANGE / PROMOTION / ACHIEVEMENT / NOTE). `rewardValue` (RM, ACHIEVEMENT only, optional) is treated like salary: only the person themself, ADMIN and FINANCE receive it. Feeds the People profile and My Journey timeline.
+- **PersonEvent** — manual timeline entry on a person (ROLE_CHANGE / DEPARTMENT_CHANGE / PROMOTION / ACHIEVEMENT / NOTE), plus REPORTING_CHANGE written automatically by the Org Chart. `rewardValue` (RM, ACHIEVEMENT only, optional) is treated like salary: only the person themself, ADMIN and FINANCE receive it. Feeds the People profile and My Journey timeline.
 - **SalaryHistory** — every salary change (amount, previous amount, reason, effective date). ADMIN + FINANCE only.
 - **Skill** — studio-wide master list. Shared records, not free text.
 - **PersonSkill** — live current rating (1–5) for a person × skill pair.
@@ -359,6 +367,7 @@ Company (enum: LPS / PXL / GROUP)
 - **JobTitle / Department / Software** — small master lists feeding Person's role, department, and tracked software-skill proficiency dropdowns. Admin-managed, not free text.
 - **SelfAssessmentRating** — a person's own skill self-assessment submission, admin approve/reject before it lands on PersonSkill.
 - **Committee / CommitteeMember / CommitteeActivity / CommitteeActivityAttendee** — committee membership (role, joined/left) and a log of sessions (meeting/audit/review) with attendance.
+- **OrgPosition** — one box on the Org Chart. A box is a job slot: `title`, `department`, `company`, `personId` (unique — one box per person; null = vacant, and deleting a Person leaves the box vacant), `parentId` (the box it reports to; null = top), `sortOrder` (left-to-right among siblings). Reporting lines run box → box, so the chart survives people leaving. Display only — grants no permissions.
 - **"Job" — not a table, a role a Lead plays.** A won lead (WON / COMPLETED status, or any lead with a project) is the root of the deal: the Lead carries all the money (`estimatedValue`, `marginTarget`, `clientTier`, `invoicedPct`/`paidPct`, costs, Autocount docs) *and* the PPM assessment (`quadrant`, `complexityScore`, `estimatedDuration`, Drain approvals). The Project it spawns is production-only — dates, team, priority, skills, capacity, and a `quadrant` that's a read-only mirror of the job's (kept in sync by `LeadsService.update()` / `ensureJobForProject`). Every Project has exactly one job; one made directly on the Projects tab gets an auto job (`job_<projectId>`, no closer, never counted in commission). The Jobs tab/API is a read-only merged view over Lead + Project — edits still go through `/api/leads`, `/api/projects`, `/api/project-costs`. Job roles (ADMIN, PRODUCER, PM, FINANCE, SALES) see money; TEAM_LEAD/STAFF never do, not even in API responses — see `src/common/roles.ts` / `JOB_ROLES`.
 - **Project** — production only: PPM quadrant (mirrored from its job), priority, status, startDate, deadline, producer/PM links, Drain approval gate, required `company` (LPS/PXL/GROUP). Still has old `estimatedValue`/`marginTarget`/`clientTier`/`client`/`complexityScore`/`estimatedDuration`/Drain-approval columns and `ProjectCost.projectId` — unused since the Sept 2026 split, pending a cleanup migration (see CLAUDE.md "step 4").
 - **Capacity** — one row per person × project × week. Enforces ≤ 100% total per person per week. `weekStart` always Monday 00:00 UTC.
@@ -366,7 +375,7 @@ Company (enum: LPS / PXL / GROUP)
 - **Contact** — person at a client company. Linked to Account.
 - **Lead** — sales opportunity *and* the money/PPM record for its job (see "Job" above). Status: QUALIFICATION → PROPOSAL → NEGOTIATION → WON → COMPLETED / LOST. `wonAt` buckets deals into quarters for Sales Performance: auto-stamped on create-as / first move to WON or COMPLETED (only if empty, never re-stamped) and editable on the Job page by ADMIN / FINANCE only (`WON_DATE_EDITORS`). `company` stays in sync with its Project both ways (null on the lead → GROUP on the project). `convertToProject` creates a Project from a WON lead.
 - **JobAttachment** — a file uploaded to a job (contract, PO, invoice, receipt, brief…). Bytes live on disk under `UPLOAD_DIR` (default `<app>/uploads`, git-ignored — **not** backed up by `pg_dump`), this row is just the index: category, original filename, random stored name, size, uploader. Job roles only.
-- **AccountingDocument** — one Autocount document per row (QUOTATION, SALES_INVOICE, PURCHASE_INVOICE). `dueDate` drives payment alerts and the Finance Dashboard overdue panel. Linked to a Lead and/or Project; a row with neither is "loose" (e.g. pulled by Sync) and can be linked to a job later, or unlinked back to loose.
+- **AccountingDocument** — one Autocount document per row (QUOTATION, SALES_INVOICE, PURCHASE_INVOICE). `dueDate` drives payment alerts and the Finance Dashboard overdue panel. Linked to a Lead and/or Project; a row with neither is "loose" (e.g. pulled by Sync) and can be linked to a job later, or unlinked back to loose. `acDocKey` = Autocount's own fixed id for the document (unique per `docType`), so Sync follows a document that Finance renumbers in Autocount instead of making a second copy.
 - **ProjectCost** — a cost line item against a lead/job. Type: `WARM_POOL` / `SUPPLIER` / `ADDITIONAL`. Summed to calculate net profit in the commission report.
 - **SalesTarget** — quarterly revenue target per producer. Unique on `(personId, year, quarter)`. Used to calculate attainment %.
 - **CommissionTier** — global rate schedule. Each row has a `threshold` (fraction of target, e.g. `0.75` = 75%) and a `rate` (commission fraction, e.g. `0.025` = 2.5%). Seeded with four tiers (50 / 75 / 100 / 150%). Admin-editable from the Performance settings panel.
@@ -374,7 +383,7 @@ Company (enum: LPS / PXL / GROUP)
 - **NotificationRule** — one Mattermost message the admin has set up. `event` (`CAPACITY_WEEKLY` / `LEAD_CREATED` / `LEAD_STATUS_CHANGED` / `PROJECT_STATUS_CHANGED`), `enabled`, optional `company` scope, `dayOfWeek` (1=Mon) + `timeOfDay` (`HH:mm`, always GMT+8) for scheduled events only, event-specific `options` (JSON), and `lastRunAt` / `lastStatus` shown in the Admin UI.
 - **NotificationTarget** — a recipient of a rule: `CHANNEL` (Mattermost channel URL name) or `USER` (a Pop OS `userId`, DM'd via their login email, optional `mattermostUsername` override). Deleted with its rule.
 - **User** — login credential. Fields: email, name, password (bcrypt), role (7 values: ADMIN / PRODUCER / PM / TEAM_LEAD / FINANCE / SALES / STAFF), active, `personId` (optional FK to Person), `resetTokenHash` / `resetTokenExpiresAt` (self-service password reset — only the bcrypt hash of the token is stored, 1-hour expiry, cleared on use).
-- **AuditLog** — immutable CREATE/UPDATE/DELETE record across Leads, Projects, People, Users, AccountingDocuments, NotificationRules. Written fire-and-forget; never blocks a request.
+- **AuditLog** — immutable CREATE/UPDATE/DELETE record across Leads, Projects, People, Users, AccountingDocuments, NotificationRules, OrgPositions. Written fire-and-forget; never blocks a request.
 
 ---
 
@@ -409,6 +418,7 @@ Company (enum: LPS / PXL / GROUP)
 | Software skill tracking — master list + per-person proficiency | Done |
 | Self-assessment — person submits a skill rating, admin approves/rejects | Done |
 | Committees — membership (role, joined/left) + logged activities with attendance | Done |
+| Org Chart — reporting lines between boxes (filled or vacant); everyone views, admin edits (incl. drag-and-drop) | Done |
 | `showInCapacityReports` flag — excludes a person from capacity summaries, still bookable | Done |
 
 ### Intelligence layer (done)

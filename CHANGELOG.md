@@ -5,6 +5,23 @@ user-facing summary — internal refactors, dependency bumps, and doc-only
 commits are omitted. The in-app version of this page is linked from the
 user menu (top right, after login) → **What's new**.
 
+## 2026-12
+
+- **HR:** new **Org Chart** page (HR → Org Chart) showing who reports to
+  whom. Everyone can view it, as a chart or an indented list. Admins build
+  it: add boxes, click a box to edit it, and **drag a box onto another** to
+  change its manager (Undo offered). A box is a job slot and can be
+  **Vacant**. When someone leaves, their box stays. Admins also see staff not
+  yet on the chart and can drag a name onto a vacant box (fills it) or a
+  filled box (adds them under that person). A manager change is added to the
+  person's timeline. Display only: it doesn't change anyone's access.
+- **Financial:** **Sync from Autocount** now follows documents that Finance
+  renumbers in Autocount (e.g. INV_P1126_002 → INV_1126_002), updating the
+  number instead of making a duplicate. Documents deleted in Autocount are
+  removed from Pop OS. If one was linked to a job, it stays on the job
+  marked **Void** (and its supplier cost drops to zero). The sync message
+  says how many were renamed, removed or voided.
+
 ## 2026-11
 
 - **Jobs:** quotations and invoices made directly in Autocount can now be

@@ -44,7 +44,7 @@ not just describe.
   `sales.js` (+ `sales-list.js`, the List sub-tab, and `sales-chart.js`, the
   Leads-over-time chart), `clients.js`, `sales-performance.js`,
   `projects.js`, `production.js`, `capacity.js`, `financial.js`, `people.js`
-  (+ `person-profile.js`), `committees.js`, `staffing.js`, `audit.js` (Admin →
+  (+ `person-profile.js`), `committees.js`, `orgchart.js`, `staffing.js`, `audit.js` (Admin →
   Audit Log), `admin-notifications.js` (Admin → Notifications).
   Adding a new tab = new `public/<name>.html` page + `public/js/<name>.js` +
   a `TAB_ACCESS` entry in `shared.js` + a row in `NAV` (side menu). Keep it framework-free.
@@ -226,13 +226,29 @@ login. Click (admin only) to create a login or view the linked account.
   PersonTierRate, and optionally one User.
 
 - **PersonEvent** — manual timeline entry on a person (ROLE_CHANGE /
-  DEPARTMENT_CHANGE / PROMOTION / ACHIEVEMENT / NOTE). `rewardValue` (RM,
+  DEPARTMENT_CHANGE / PROMOTION / ACHIEVEMENT / NOTE; plus REPORTING_CHANGE,
+  written only by the Org Chart). `rewardValue` (RM,
   optional, ACHIEVEMENT only) is treated like salary: only the person
   themself, ADMIN and FINANCE ever receive it. Feeds the People profile and
   **My Journey** (`journey.html`, `GET /api/me/journey` for yourself,
   `/api/me/journey/:personId` for ADMIN / PRODUCER / PM) — lifetime record,
   coming up, year-by-year, timeline and auto-computed badges. Deal values on
   a journey only for roles that already see money.
+
+- **OrgPosition (Dec 2026)** — one box on the Org Chart (`orgchart.html`,
+  HR menu). A box is a **job slot**: `title`, `department`, `company`,
+  `personId` (unique, null = **vacant**; deleting a Person leaves the box
+  vacant) and `parentId` (reports-to box; null = top). Lines run box → box,
+  so the chart survives people leaving. API `/api/org-chart`: GET for every
+  role (people via a safe `select` — never salary); POST / PATCH / DELETE /
+  `:id/move` ADMIN only, audit-logged as `OrgPosition`. Service refuses
+  loops and a person in two boxes; deleting a box moves its reports up a
+  level. A manager change writes a `REPORTING_CHANGE` PersonEvent
+  (People profile + My Journey). Admin UI: editor modal, plus native HTML5
+  drag-and-drop (drop box on box = new manager; top strip = no manager;
+  drag an unplaced person's name: onto a vacant box = fill it, onto a
+  filled box / top strip = new box from their People record; Undo in the toast) — same PATCH, so the same checks apply. **Display only** — it grants no
+  permissions (that's `User.role`) and nothing else reads it yet.
 
 - **Skill / PersonSkill / SkillRatingChange** — see Skills design decisions below.
 
@@ -337,7 +353,9 @@ login. Click (admin only) to create a login or view the linked account.
   amount, debtorCode, creditTerm, status (ACTIVE/PAID/VOID), notifiedAt,
   `title` (Autocount description, else first line item — shown in the link
   picker). For PURCHASE_INVOICE (supplier invoice) debtorCode / debtorName hold
-  the **creditor** (supplier).
+  the **creditor** (supplier). `acDocKey` = Autocount's own fixed id ("docKey",
+  unique per `docType`) — numbers can be renamed in Autocount
+  (INV_P1126_002 → INV_1126_002), the key can't, so sync matches on it first.
   - **Status comes from Autocount** — Finance records payments there; sync
     mirrors them (outstanding 0 / "Full Payment" = PAID, cancelled = VOID).
     The Job page has no manual "mark paid" any more.
@@ -363,8 +381,8 @@ login. Click (admin only) to create a login or view the linked account.
   `prisma/seed-users.js`. Has many AuditLog (back-relation).
 
 - **AuditLog** — immutable event record. Captures every CREATE/UPDATE/DELETE
-  across Leads, Projects, People, Users, AccountingDocuments, and
-  NotificationRules.
+  across Leads, Projects, People, Users, AccountingDocuments,
+  NotificationRules, and OrgPositions.
   Fields: actorId (nullable FK to User), actorName (denormalized), actorRole,
   action (enum), resource (model name), resourceId, resourceLabel (human name),
   after (JSON result state), changes (JSON field-level diff for UPDATEs).
@@ -413,6 +431,10 @@ the hyphens are required, as defined in the Swagger security scheme).
 5. `GET /api/autocount/due-soon` → docs due within N days (also in dashboard).
 6. `POST /api/autocount/sync-documents` → pulls current calendar year docs only
    (quotations, sales invoices, supplier invoices via `purchaseinvoice/listing`).
+   Matches by `acDocKey` first (a renamed document updates its `docNo` in
+   place), else by number. Only after a **complete** pull of a kind (every
+   page fetched OK): this-year rows Autocount no longer has are deleted if
+   loose, or marked VOID if linked to a job (its supplier cost drops to 0).
 7. `GET /api/autocount/reconcile` → compares Pop OS records vs live Autocount.
 8. Link docs made directly in Autocount: `GET documents/unlinked?search=&kind=`
    (no lead + no project; `kind` SALES = quotes + invoices, PURCHASE = supplier
@@ -463,7 +485,7 @@ user menu. Sections:
 - Sales → Sales pipeline, Clients, Performance (admin only)
 - Production → Projects, Lanes, Capacity
 - Finance → Financial (FINANCE + ADMIN only)
-- HR → People / ELC, Staffing, Committees
+- HR → People / ELC, Staffing, Committees, Org Chart (everyone views, admin edits)
 - Admin (ADMIN only) → Notifications (`notifications.html`, Mattermost rules),
   Audit Log (`audit.html`). Old `/admin.html` just redirects to Notifications.
 

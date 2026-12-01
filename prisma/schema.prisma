@@ -96,6 +96,7 @@ enum PersonEventType {
   PROMOTION          // formal promotion
   ACHIEVEMENT        // award, certification, milestone
   NOTE               // manager note / general observation
+  REPORTING_CHANGE   // written automatically by the Org Chart when who-they-report-to changes
 }
 
 // Where a skill-rating change came from.
@@ -155,6 +156,7 @@ model Person {
   activityAttendances CommitteeActivityAttendee[]
   software            PersonSoftware[]
   selfAssessments     SkillSelfAssessment[]
+  orgPosition         OrgPosition?  // their box on the Org Chart, if placed
 
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
@@ -205,6 +207,34 @@ model Department {
   id        String   @id @default(cuid())
   name      String   @unique // e.g. "Production", "3D", "Motion", "Creative"
   createdAt DateTime @default(now())
+}
+
+// ── ORG CHART ───────────────────────────────────────────────────
+// One box on the org chart. A box is a JOB SLOT, not a person: someone may
+// sit in it, or it may be empty (a vacancy, e.g. "3D Artist — hiring").
+// Reporting lines run box → box (parentId), so the chart keeps its shape
+// when people join and leave — a leaver's box just becomes vacant.
+// Display only: the chart never grants app permissions (that's User.role).
+model OrgPosition {
+  id         String        @id @default(cuid())
+  title      String        // e.g. "3D Director", "3D Artist"
+  department String?       // picked from the Department list
+  company    Company?      // LPS / PXL / GROUP — a badge only, no restriction
+  // Who sits here. null = vacant. @unique = one box per person (v1).
+  // SetNull: deleting a Person leaves their box on the chart, vacant.
+  personId   String?       @unique
+  person     Person?       @relation(fields: [personId], references: [id], onDelete: SetNull)
+  // The box this one reports to. null = top of the chart (bosses).
+  // SetNull is only a safety net — the service moves reports up a level
+  // before deleting a box, so nobody silently floats to the top.
+  parentId   String?
+  parent     OrgPosition?  @relation("OrgReportsTo", fields: [parentId], references: [id], onDelete: SetNull)
+  reports    OrgPosition[] @relation("OrgReportsTo")
+  sortOrder  Int           @default(0) // left-to-right order among boxes with the same parent
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+
+  @@index([parentId])
 }
 
 // ── SOFTWARE ────────────────────────────────────────────────────

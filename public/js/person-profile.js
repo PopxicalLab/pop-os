@@ -10,6 +10,7 @@ const EVENT_LABEL = {
   PROMOTION:         'Promotion',
   ACHIEVEMENT:       'Achievement',
   NOTE:              'Note',
+  REPORTING_CHANGE:  'Reporting change',  // written by the Org Chart, never added by hand
 };
 
 const EVENT_CLS = {
@@ -18,6 +19,7 @@ const EVENT_CLS = {
   PROMOTION:         'bg-yellow-500/15 text-yellow-400',
   ACHIEVEMENT:       'bg-emerald-500/15 text-emerald-400',
   NOTE:              'bg-zinc-500/15 text-zinc-400',
+  REPORTING_CHANGE:  'bg-indigo-500/15 text-indigo-400',
 };
 
 function profileDate(iso) {
@@ -302,7 +304,7 @@ function renderTimeline(data, admin, personId) {
   for (const e of (person.events || [])) {
     entries.push({
       date: e.eventDate,
-      icon: e.type === 'PROMOTION' ? '🏆' : e.type === 'ACHIEVEMENT' ? '⭐' : e.type === 'ROLE_CHANGE' ? '🔄' : e.type === 'DEPARTMENT_CHANGE' ? '🏢' : '📝',
+      icon: e.type === 'PROMOTION' ? '🏆' : e.type === 'ACHIEVEMENT' ? '⭐' : e.type === 'ROLE_CHANGE' ? '🔄' : e.type === 'DEPARTMENT_CHANGE' ? '🏢' : e.type === 'REPORTING_CHANGE' ? '🧭' : '📝',
       cls: EVENT_CLS[e.type] || 'bg-zinc-500/15 text-zinc-400',
       title: esc(e.title),
       // rewardValue only reaches the browser for the person, ADMIN and FINANCE.

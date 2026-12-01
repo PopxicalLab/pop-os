@@ -33,6 +33,7 @@ const JR_KIND = {
   ROLE_CHANGE:       { icon: '🔄', cls: 'bg-sky-500/15 text-sky-400' },
   DEPARTMENT_CHANGE: { icon: '🏢', cls: 'bg-purple-500/15 text-purple-400' },
   NOTE:              { icon: '📝', cls: 'bg-zinc-500/15 text-zinc-400' },
+  REPORTING_CHANGE:  { icon: '🧭', cls: 'bg-indigo-500/15 text-indigo-400' },  // from the Org Chart
   COMMITTEE:         { icon: '🏛️', cls: 'bg-indigo-500/15 text-indigo-400' },
   DEAL:              { icon: '🤝', cls: 'bg-emerald-500/15 text-emerald-400' },
 };
