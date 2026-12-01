@@ -598,6 +598,11 @@ model AccountingDocument {
 
   docType      DocType
   docNo        String    // Autocount document number, e.g. "QT_0626-004"
+  // Autocount's own hidden ID for the document ("docKey"). Unlike docNo it
+  // never changes — so when Finance renames INV_P1126_002 → INV_1126_002,
+  // sync finds the same row by this key and just updates docNo, instead of
+  // creating a second copy. Null until the first sync after it was added.
+  acDocKey     Int?
   docDate      DateTime
   dueDate      DateTime? // null for C.O.D. or unparseable terms; otherwise docDate + term days
   amount       Float?    // estimated value at time of push — sync later if needed
@@ -621,6 +626,10 @@ model AccountingDocument {
 
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
+
+  // docKey numbering is separate per document kind in Autocount
+  // (quotation 24 and invoice 24 can both exist), hence the pair.
+  @@unique([docType, acDocKey])
 }
 
 // ── SALES PERFORMANCE ─────────────────────────────────────────────

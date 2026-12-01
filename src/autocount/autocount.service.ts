@@ -221,7 +221,10 @@ export class AutocountService {
   // ── sync documents (quotations + invoices) ───────────────────────
 
   // Fetch all pages of a listing endpoint for the current calendar year only.
-  private async fetchAllDocumentPages(path: string): Promise<any[]> {
+  // `complete` = every page came back fine. Only a complete list may be used
+  // to decide "this document is gone from Autocount" — after a network hiccup
+  // half-way, a missing document just means we didn't get that page.
+  private async fetchAllDocumentPages(path: string): Promise<{ items: any[]; complete: boolean }> {
     const all: any[] = [];
     let page = 1;
     const pageSize = 200;
@@ -233,17 +236,16 @@ export class AutocountService {
       const res = await fetch(
         this.url(`${path}?page=${page}&pageSize=${pageSize}&startDate=${startDate}&endDate=${endDate}`),
         { headers: this.authHeaders() },
-      );
-      if (!res.ok) break;
-      const body = await res.json() as { data?: any[] };
+      ).catch(() => null);
+      if (!res || !res.ok) return { items: all, complete: false };
+      const body = await res.json().catch(() => null) as { data?: any[] } | null;
+      if (!body) return { items: all, complete: false };
       const items = body.data ?? [];
       all.push(...items);
-      if (items.length < pageSize) break;
+      if (items.length < pageSize) return { items: all, complete: true };
       page++;
-      if (page > 50) break;
+      if (page > 50) return { items: all, complete: false };   // safety cap hit
     }
-
-    return all;
   }
 
   // Pull quotations, sales invoices and supplier (purchase) invoices from
@@ -252,22 +254,58 @@ export class AutocountService {
   // and title. Status always comes from Autocount: Finance records payments
   // there, Pop OS just mirrors them.
   async syncDocuments() {
-    const [quotations, invoices, purchases] = await Promise.all([
-      this.fetchAllDocumentPages('quotation/listing'),
-      this.fetchAllDocumentPages('invoice/listing'),
-      this.fetchAllDocumentPages('purchaseinvoice/listing'),
-    ]);
+    const kinds = Object.keys(ENDPOINT) as DocKind[];
+    const lists = await Promise.all(kinds.map(k => this.fetchAllDocumentPages(`${ENDPOINT[k]}/listing`)));
+    const [quotations, invoices, purchases] = lists;
 
     const result = {
-      quotationsTotal: quotations.length, invoicesTotal: invoices.length, purchaseInvoicesTotal: purchases.length,
-      created: 0, updated: 0, skipped: 0,
+      quotationsTotal: quotations.items.length, invoicesTotal: invoices.items.length, purchaseInvoicesTotal: purchases.items.length,
+      created: 0, updated: 0, skipped: 0, renamed: 0, removed: 0, voided: 0,
     };
 
-    for (const item of quotations) await this.upsertDocument(item, 'QUOTATION', result);
-    for (const item of invoices)   await this.upsertDocument(item, 'SALES_INVOICE', result);
-    for (const item of purchases)  await this.upsertDocument(item, 'PURCHASE_INVOICE', result);
-
+    for (const [i, kind] of kinds.entries()) {
+      const seen = new Set<string>();   // Pop OS row ids Autocount still has
+      for (const item of lists[i].items) {
+        const saved = await this.upsertDocument(item, kind, result);
+        if (saved) seen.add(saved.id);
+      }
+      if (lists[i].complete) await this.dropGoneDocuments(kind, seen, result);
+    }
     return result;
+  }
+
+  // Documents of this year that Pop OS has but Autocount no longer does
+  // (deleted there — or renamed before Pop OS knew their docKey):
+  //  - not linked to a job → just delete the stale copy (nothing uses it;
+  //    otherwise Financial would count it as money owed);
+  //  - linked to a job     → keep it so the job still shows it, but mark it
+  //    VOID (its supplier cost, if any, drops to 0).
+  // Only this year: the listing only covers this year, so an older document
+  // being "missing" from it means nothing.
+  private async dropGoneDocuments(kind: DocKind, seen: Set<string>, result: { removed: number; voided: number }) {
+    const year = new Date().getFullYear();
+    const gone = await this.prisma.accountingDocument.findMany({
+      where: {
+        docType: kind,
+        id:      { notIn: [...seen] },
+        docDate: { gte: new Date(`${year}-01-01T00:00:00Z`), lt: new Date(`${year + 1}-01-01T00:00:00Z`) },
+      },
+      select: { id: true, leadId: true, projectId: true, status: true },
+    });
+    const unlinked = gone.filter(d => !d.leadId && !d.projectId).map(d => d.id);
+    const linked   = gone.filter(d => (d.leadId || d.projectId) && d.status !== 'VOID').map(d => d.id);
+    if (unlinked.length) {
+      result.removed += (await this.prisma.accountingDocument.deleteMany({ where: { id: { in: unlinked } } })).count;
+    }
+    for (const id of linked) {
+      const row = await this.prisma.accountingDocument.update({
+        where: { id }, data: { status: 'VOID', notes: 'Not found in Autocount any more (deleted or renamed there).' },
+      });
+      await this.prisma.projectCost.updateMany({
+        where: { documentId: id }, data: { amount: costAmount(row), description: costDescription(row) },
+      });
+      result.voided++;
+    }
   }
 
   // Paid / void / still open, read from an Autocount document.
@@ -301,7 +339,7 @@ export class AutocountService {
   private async upsertDocument(
     item: any,
     docType: DocKind,
-    result: { created: number; updated: number; skipped: number },
+    result: { created: number; updated: number; skipped: number; renamed?: number },
   ) {
     // Returns the saved row (or null if skipped) so fetchByDocNo() can link it.
     // Listing endpoint returns { master: {...}, details: [...] } per item.
@@ -326,15 +364,27 @@ export class AutocountService {
 
     if (!docNo) { result.skipped++; return null; }
 
-    // Match on number AND type: a supplier's invoice number is the supplier's
-    // own numbering, so it could in theory equal one of ours.
-    const existing = await this.prisma.accountingDocument.findFirst({ where: { docNo, docType } });
+    // Find our copy: by Autocount's fixed docKey first (survives a rename),
+    // else by number. Always with the type: docKeys are numbered per kind, and
+    // a supplier's invoice number is the supplier's own, so could equal ours.
+    const docKey = Number.isInteger(m.docKey ?? m.DocKey) ? (m.docKey ?? m.DocKey) as number : null;
+    const existing =
+         (docKey !== null ? await this.prisma.accountingDocument.findUnique({ where: { docType_acDocKey: { docType, acDocKey: docKey } } }) : null)
+      // By number only for rows whose docKey we don't know yet — a row that
+      // already has a (different) key is another document, e.g. Finance
+      // renamed A → B, then made a new invoice reusing number A.
+      ?? await this.prisma.accountingDocument.findFirst({
+           where: { docNo, docType, ...(docKey !== null ? { acDocKey: null } : {}) },
+         });
 
     let saved;
     if (existing) {
+      if (existing.docNo !== docNo && result.renamed !== undefined) result.renamed++;
       saved = await this.prisma.accountingDocument.update({
         where: { id: existing.id },
         data: {
+          docNo,                                   // follows a rename in Autocount
+          acDocKey:   docKey ?? existing.acDocKey,
           status,
           amount,
           dueDate:    dueDateRaw ? new Date(dueDateRaw) : existing.dueDate,
@@ -351,6 +401,7 @@ export class AutocountService {
         data: {
           docType,
           docNo,
+          acDocKey:   docKey,
           docDate:    new Date(docDateRaw),
           dueDate:    dueDateRaw ? new Date(dueDateRaw) : null,
           amount,

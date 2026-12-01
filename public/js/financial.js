@@ -343,10 +343,15 @@ async function syncDocumentsFromAutocount() {
     return;
   }
 
-  const { quotationsTotal, invoicesTotal, purchaseInvoicesTotal = 0, created, updated, skipped } = await res.json();
+  const { quotationsTotal, invoicesTotal, purchaseInvoicesTotal = 0, created, updated, skipped,
+          renamed = 0, removed = 0, voided = 0 } = await res.json();
+  // Renames / deletions done in Autocount are only mentioned when they happened.
+  const extra = [renamed && `${renamed} renamed`, removed && `${removed} removed (deleted in Autocount)`,
+                 voided && `${voided} marked void (deleted in Autocount, still linked to a job)`].filter(Boolean);
   if (msgEl) {
     msgEl.className = 'text-xs px-4 py-2 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-400';
-    msgEl.textContent = `Sync done — ${quotationsTotal} quotations + ${invoicesTotal} invoices + ${purchaseInvoicesTotal} supplier invoices: ${created} created, ${updated} updated, ${skipped} skipped.`;
+    msgEl.textContent = `Sync done — ${quotationsTotal} quotations + ${invoicesTotal} invoices + ${purchaseInvoicesTotal} supplier invoices: ${created} created, ${updated} updated, ${skipped} skipped`
+      + (extra.length ? `, ${extra.join(', ')}.` : '.');
     msgEl.classList.remove('hidden');
     setTimeout(() => msgEl.classList.add('hidden'), 8000);
   }
